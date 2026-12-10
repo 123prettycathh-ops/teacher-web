@@ -5,6 +5,9 @@ import ContentShell from "../components/ContentShell";
 import { api, asList } from "../api";
 import { useLang } from "../i18n";
 
+const BASE_Q = 6;  // every level starts with 6 questions
+const MAX_Q = 10;  // teachers can add up to 10 in all
+
 export default function QuizEditor() {
   const { lang, t } = useLang();
   const { packId } = useParams();
@@ -35,6 +38,10 @@ export default function QuizEditor() {
   }, [packId, catId, level]);
 
   const byNum = Object.fromEntries(items.map((q) => [q.activityNum, q]));
+  // show 1-6 always, plus any added questions that are already saved (7-10)
+  const highestSaved = items.reduce((m, q) => Math.max(m, Number(q.activityNum) || 0), 0);
+  const shown = Math.min(MAX_Q, Math.max(BASE_Q, highestSaved));
+  const nextN = shown + 1;
 
   const pickCat = (id) => setSp({ cat: id, level: String(quizLevels[id] ?? 1) }, { replace: true });
   function pickLevel(n) {
@@ -73,7 +80,7 @@ export default function QuizEditor() {
       {err && <p style={{ color: "#c0392b" }}>{err}</p>}
 
       <div className="grid">
-        {[1, 2, 3, 4, 5, 6].map((n) => {
+        {Array.from({ length: shown }, (_, i) => i + 1).map((n) => {
           const q = byNum[n];
           return (
             <div className="card" key={n}>
@@ -90,6 +97,17 @@ export default function QuizEditor() {
           );
         })}
       </div>
+
+      {shown < MAX_Q && (
+        <button
+          type="button"
+          className="add-q"
+          onClick={() => go("/dashboard/activity-management/" + packId + "/quiz/" + catId + "/" + level + "/" + nextN)}
+        >
+          ⊕ {t("add_question", { n: nextN })}
+        </button>
+      )}
+      <p className="note">{t("add_q_note")}</p>
     </ContentShell>
   );
 }
