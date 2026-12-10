@@ -29,12 +29,17 @@ function fromApi(q) {
   const en = q.en ?? {};
   const tlChoices = Array.isArray(q.choices) ? q.choices : [];
   const enChoices = Array.isArray(en.choices) ? en.choices : [];
+  const choices = Array.from({ length: CHOICES }, (_, i) => ({ tl: tlChoices[i] ?? "", en: enChoices[i] ?? "" }));
+  const tlAnswer = q.correctAnswer ?? "";
   return {
     type: q.type,
     imageUrl: q.miniLessonImageUrl ?? null,
     custom: q.isOverride,
     required: q.requiredAnswers ?? 3,
-    choices: Array.from({ length: CHOICES }, (_, i) => ({ tl: tlChoices[i] ?? "", en: enChoices[i] ?? "" })),
+    choices,
+    // "Same answer in English and Tagalog" starts ON when both sides already match
+    sameChoices: choices.map((c) => !!c.tl.trim() && same(c.tl, c.en)),
+    sameAnswer: !!tlAnswer.trim() && same(tlAnswer, en.correctAnswer ?? ""),
     accepted: zip(q.acceptedAnswers, en.acceptedAnswers),
     pool: padTo(zip(q.answerPool, en.answerPool), MIN_POOL),
     tl: {
@@ -47,6 +52,9 @@ function fromApi(q) {
     },
   };
 }
+
+// an empty draft, used when adding a brand-new question (7-10)
+const blankDraft = () => fromApi({ type: "multiple-choice", isOverride: true });
 
 function toApi(d) {
   const common = (x) => ({
@@ -123,14 +131,25 @@ function Clearable({ value, onChange, onClear, area, rows = 3, ...rest }) {
   );
 }
 
-function Pair({ label, en, tl, onEn, onTl, area, rows = 3, enPh = "", tlPh = "" }) {
+function SameToggle({ on, onChange }) {
+  const { t } = useLang();
+  return (
+    <label className="same">
+      <input type="checkbox" checked={!!on} onChange={(e) => onChange(e.target.checked)} />
+      <span>{t("same_answer")}</span>
+    </label>
+  );
+}
+
+function Pair({ label, en, tl, onEn, onTl, area, rows = 3, enPh = "", tlPh = "", same, onSame }) {
   return (
     <>
       <label className="f-label">{label}</label>
       <span className="hint">English</span>
-      <Clearable area={area} rows={rows} value={en} onChange={onEn} placeholder={enPh} />
+      <Clearable area={area} rows={rows} value={en} onChange={onEn} placeholder={enPh} disabled={!!same} />
       <span className="hint">Tagalog</span>
       <Clearable area={area} rows={rows} value={tl} onChange={onTl} placeholder={tlPh} />
+      {onSame && <SameToggle on={same} onChange={onSame} />}
     </>
   );
 }
@@ -162,21 +181,53 @@ export default function QuestionEditor() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingType, setPendingType] = useState(null);
+  const [isNew, setIsNew] = useState(false); // true when adding question 7-10
 
   const load = useCallback(async () => {
-    try { setD(fromApi(await api(path))); } catch (e) { setErr(e.message); }
-  }, [path]);
+    try {
+      setD(fromApi(await api(path)));
+      setIsNew(false);
+    } catch (e) {
+      // question 7-10 does not exist yet: start with an empty form
+      if (e.status === 404 && Number(n) > 6) { setD(blankDraft()); setIsNew(true); }
+      else setErr(e.message);
+    }
+  }, [path, n]);
   useEffect(() => { load(); }, [load]);
 
   if (!d) return err ? <p style={{ color: "#c0392b" }}>{err}</p> : <p className="muted">Loading...</p>;
 
   const touch = () => { setNote(""); setErr(""); };
   const setTop = (patch) => { setD({ ...d, ...patch }); touch(); };
-  const setField = (lng, key, v) => { setD({ ...d, [lng]: { ...d[lng], [key]: v } }); touch(); };
+  const setField = (lng, key, v) => {
+    const next = { ...d, [lng]: { ...d[lng], [key]: v } };
+    // while "same answer" is ON, the English box copies what is typed in Tagalog
+    if (lng === "tl" && key === "answer" && d.sameAnswer) next.en = { ...next.en, answer: v };
+    setD(next);
+    touch();
+  };
 
   // generic list helpers for choices / accepted / pool
   const setRow = (list, i, lng, v) =>
-    setTop({ [list]: d[list].map((r, j) => (j === i ? { ...r, [lng]: v } : r)) });
+    setTop({
+      [list]: d[list].map((r, j) => {
+        if (j !== i) return r;
+        const mirror = list === "choices" && lng === "tl" && d.sameChoices[i];
+        return { ...r, [lng]: v, ...(mirror ? { en: v } : {}) };
+      }),
+    });
+  const toggleSameChoice = (i, on) => {
+    setD({
+      ...d,
+      sameChoices: d.sameChoices.map((s, j) => (j === i ? on : s)),
+      choices: on ? d.choices.map((r, j) => (j === i ? { ...r, en: r.tl } : r)) : d.choices,
+    });
+    touch();
+  };
+  const toggleSameAnswer = (on) => {
+    setD({ ...d, sameAnswer: on, en: on ? { ...d.en, answer: d.tl.answer } : d.en });
+    touch();
+  };
   const delRow = (list, i) => setTop({ [list]: d[list].filter((_, j) => j !== i) });
   const addRow = (list) => setTop({ [list]: [...d[list], blankPair()] });
 
@@ -187,9 +238,10 @@ export default function QuestionEditor() {
   }
   function confirmSwitch() {
     // clear the answers of the type we are leaving; question, hint, explanation, mini-lesson stay
-    const patch = { type: pendingType };
+    const patch = { type: pendingType, sameAnswer: false };
     if (d.type === "multiple-choice") {
       patch.choices = Array.from({ length: CHOICES }, blankPair);
+      patch.sameChoices = Array(CHOICES).fill(false);
     } else if (d.type === "identification") {
       patch.accepted = [];
     } else {
@@ -233,7 +285,7 @@ export default function QuestionEditor() {
       <Link to={backTo} className="back">{t("back_q")}</Link>
 
       <div className="cm-hero">
-        <h1>{t("edit_q", { n })}</h1>
+        <h1>{isNew ? t("add_q_title", { n }) : t("edit_q", { n })}</h1>
         <p>{lang === "tl" ? cat.nameTl : cat.name} · {t("level", { n: level })} · {pack ? pack.name : "Pack"}</p>
       </div>
 
@@ -266,18 +318,21 @@ export default function QuestionEditor() {
             <label className="f-label">Choices</label>
             <ColHeads />
             {d.choices.map((c, i) => (
-              <div className="pair-row" key={i}>
-                <input className="field" placeholder={`Choice ${i + 1}`} value={c.en} onChange={(e) => setRow("choices", i, "en", e.target.value)} />
-                <div className="clear-wrap">
-                  <input className="field" placeholder={`Choice ${i + 1}`} value={c.tl} onChange={(e) => setRow("choices", i, "tl", e.target.value)} />
-                  {c.tl ? (
-                    <button type="button" className="clear-x" aria-label="Clear" onClick={() => setRow("choices", i, "tl", "")}>✕</button>
-                  ) : null}
+              <div key={i}>
+                <div className="pair-row">
+                  <input className="field" placeholder={`Choice ${i + 1}`} value={c.en} disabled={d.sameChoices[i]} onChange={(e) => setRow("choices", i, "en", e.target.value)} />
+                  <div className="clear-wrap">
+                    <input className="field" placeholder={`Choice ${i + 1}`} value={c.tl} onChange={(e) => setRow("choices", i, "tl", e.target.value)} />
+                    {c.tl ? (
+                      <button type="button" className="clear-x" aria-label="Clear" onClick={() => setRow("choices", i, "tl", "")}>✕</button>
+                    ) : null}
+                  </div>
                 </div>
+                <SameToggle on={d.sameChoices[i]} onChange={(v) => toggleSameChoice(i, v)} />
               </div>
             ))}
 
-            <Pair label="Correct Answer" en={d.en.answer} tl={d.tl.answer}
+            <Pair label="Correct Answer" same={d.sameAnswer} onSame={toggleSameAnswer} en={d.en.answer} tl={d.tl.answer}
               enPh="Correct answer..." tlPh="Correct answer..."
               onEn={(v) => setField("en", "answer", v)} onTl={(v) => setField("tl", "answer", v)} />
             <p className="hint">Type it exactly like one of the choices above.</p>
@@ -287,7 +342,7 @@ export default function QuestionEditor() {
         {/* ---------- Identification ---------- */}
         {d.type === "identification" && (
           <>
-            <Pair label="Correct Answer" en={d.en.answer} tl={d.tl.answer}
+            <Pair label="Correct Answer" same={d.sameAnswer} onSame={toggleSameAnswer} en={d.en.answer} tl={d.tl.answer}
               enPh="Correct answer..." tlPh="Correct answer..."
               onEn={(v) => setField("en", "answer", v)} onTl={(v) => setField("tl", "answer", v)} />
 
