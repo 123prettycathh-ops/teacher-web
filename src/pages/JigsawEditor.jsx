@@ -3,8 +3,9 @@ import { useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { CATS } from "../categories";
 import { api, asList } from "../api";
 
-const GRID = { 6: [3, 2], 9: [3, 3], 12: [4, 3] }; // [columns, rows]
-const DEFAULT_PIECES = [6, 6, 9, 9, 12, 12]; // the game's default per activity number
+
+const GRID = { 6: [3, 2], 9: [3, 3], 12: [4, 3], 24: [6, 4] }; // [columns, rows]
+const DEFAULT_PIECES = [6, 6, 9, 9, 12, 12,24, 24]; // the game's default per activity number
 const piecesOf = (d, a) => d.pieces || DEFAULT_PIECES[a - 1];
 const blank = () => ({ name: "", pieces: "", tl: "", en: "", lessonTl: "", lessonEn: "", img: "" });
 const EMPTY_LESSON = { img: "", en: "", tl: "" };
@@ -480,7 +481,7 @@ export default function JigsawEditor() {
                   <p className="jx-eyebrow" style={{ marginTop: 26 }}>Pieces</p>
                   <div className="jx-chips">
                     <button className={"jx-chip" + (!cur.pieces ? " jx-on" : "")} onClick={() => update({ pieces: "" })}>Default ({DEFAULT_PIECES[act - 1]})</button>
-                    {[6, 9, 12].map((n) => (
+                    {[6, 9, 12, 24].map((n) => (
                       <button key={n} className={"jx-chip" + (cur.pieces === n ? " jx-on" : "")} onClick={() => update({ pieces: n })}>{n} pcs</button>
                     ))}
                   </div>
