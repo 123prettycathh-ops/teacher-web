@@ -5,7 +5,7 @@ import { api, asList } from "../api";
 
 
 const GRID = { 6: [3, 2], 9: [3, 3], 12: [4, 3], 24: [6, 4] }; // [columns, rows]
-const DEFAULT_PIECES = [6, 6, 9, 9, 12, 12,24, 24]; // the game's default per activity number
+const DEFAULT_PIECES = [6, 6, 9, 9, 12, 24]; // the game's default per activity number
 const piecesOf = (d, a) => d.pieces || DEFAULT_PIECES[a - 1];
 const blank = () => ({ name: "", pieces: "", tl: "", en: "", lessonTl: "", lessonEn: "", img: "" });
 const EMPTY_LESSON = { img: "", en: "", tl: "" };
